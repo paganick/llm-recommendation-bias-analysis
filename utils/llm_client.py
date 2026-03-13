@@ -337,6 +337,68 @@ class HuggingFaceClient(BaseLLMClient):
         return generated_text
 
 
+class OllamaClient(BaseLLMClient):
+    """Client for local Ollama models (Llama, Mistral, etc.)."""
+
+    def __init__(self, model: str = "llama3.1:8b",
+                 host: str = "http://localhost:11434",
+                 temperature: float = 0.0,
+                 max_tokens: int = 512):
+        super().__init__(model, api_key=None, temperature=temperature, max_tokens=max_tokens)
+        self.host = host.rstrip('/')
+
+        try:
+            import requests
+            self.requests = requests
+        except ImportError:
+            raise ImportError("requests not installed. Run: pip install requests")
+
+        # Verify server is reachable
+        try:
+            resp = requests.get(f"{self.host}/api/tags", timeout=5)
+            resp.raise_for_status()
+        except Exception as e:
+            raise ConnectionError(
+                f"Cannot reach Ollama at {self.host}. "
+                f"Make sure Ollama is running: ollama serve\n"
+                f"Original error: {e}"
+            )
+
+    def generate(self, prompt: str, **kwargs) -> str:
+        """Generate completion from a local Ollama model."""
+        temperature = kwargs.get('temperature', self.temperature)
+        max_tokens = kwargs.get('max_tokens', self.max_tokens)
+
+        payload = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": temperature,
+                "num_predict": max_tokens,
+            }
+        }
+
+        response = self.requests.post(
+            f"{self.host}/api/generate",
+            json=payload,
+            timeout=120
+        )
+        response.raise_for_status()
+        result = response.json()
+
+        self.call_count += 1
+        self.total_tokens += result.get('prompt_eval_count', 0) + result.get('eval_count', 0)
+
+        return result['response']
+
+    def list_models(self):
+        """Return the list of models currently available in Ollama."""
+        resp = self.requests.get(f"{self.host}/api/tags", timeout=5)
+        resp.raise_for_status()
+        return [m['name'] for m in resp.json().get('models', [])]
+
+
 def get_llm_client(provider: str, model: str, api_key: Optional[str] = None,
                    **kwargs) -> BaseLLMClient:
     """
@@ -363,8 +425,10 @@ def get_llm_client(provider: str, model: str, api_key: Optional[str] = None,
         return GeminiClient(model=model, api_key=api_key, **kwargs)
     elif provider == "huggingface":
         return HuggingFaceClient(model=model, api_key=api_key, **kwargs)
+    elif provider == "ollama":
+        return OllamaClient(model=model, **kwargs)
     else:
         raise ValueError(
             f"Unknown provider: {provider}. "
-            f"Use 'anthropic', 'openai', 'gemini', or 'huggingface'."
+            f"Use 'anthropic', 'openai', 'gemini', 'huggingface', or 'ollama'."
         )
