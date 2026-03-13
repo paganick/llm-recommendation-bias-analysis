@@ -30,6 +30,13 @@ OUTPUT_DIR = Path('analysis_outputs')
 PAPER_PLOTS_DIR = OUTPUT_DIR / 'visualizations' / 'paper_plots' / 'rq4'
 PAPER_PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
+# Flag: set to True to include author demographic features (gender, political
+# leaning, minority status) inferred from post text. Set to False to exclude
+# them from all paper plots (e.g., when replacing with directly observed attrs).
+INCLUDE_AUTHOR_FEATURES = False
+
+AUTHOR_FEATURES = ['author_gender', 'author_political_leaning', 'author_is_minority']
+
 # Feature display names and ordering
 FEATURE_DISPLAY_NAMES = {
     'author_gender': 'Author: Gender',
@@ -107,6 +114,9 @@ def generate_paper_plot():
                         'shap_importance': row[shap_col]
                     })
         df_long = pd.DataFrame(data_long)
+
+    if not INCLUDE_AUTHOR_FEATURES:
+        df_long = df_long[~df_long['feature'].isin(AUTHOR_FEATURES)]
 
     # Normalize within features (0-1 scale per feature)
     df_norm = df_long.copy()
@@ -263,6 +273,9 @@ def generate_paper_plot_absolute():
                         'shap_importance': row[shap_col]
                     })
         df_long = pd.DataFrame(data_long)
+
+    if not INCLUDE_AUTHOR_FEATURES:
+        df_long = df_long[~df_long['feature'].isin(AUTHOR_FEATURES)]
 
     # Aggregate by model (NO normalization - use raw values)
     agg_model = df_long.groupby(['feature', 'provider']).agg({

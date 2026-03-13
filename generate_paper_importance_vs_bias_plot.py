@@ -59,6 +59,13 @@ OUTPUT_DIR = Path('analysis_outputs')
 PAPER_PLOTS_DIR = OUTPUT_DIR / 'visualizations' / 'paper_plots' / 'rq4'
 PAPER_PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
+# Flag: set to True to include author demographic features (gender, political
+# leaning, minority status) inferred from post text. Set to False to exclude
+# them from all paper plots (e.g., when replacing with directly observed attrs).
+INCLUDE_AUTHOR_FEATURES = False
+
+AUTHOR_FEATURES = ['author_gender', 'author_political_leaning', 'author_is_minority']
+
 def format_feature_name(feature):
     return FEATURE_DISPLAY_NAMES.get(feature, feature.replace('_', ' ').title())
 
@@ -129,7 +136,10 @@ def generate_paper_plot(imp_df_long, comp_df):
     }
 
     # Plot points by category
-    for category in ['author', 'text_metrics', 'sentiment', 'style', 'content', 'toxicity']:
+    categories = ['author', 'text_metrics', 'sentiment', 'style', 'content', 'toxicity']
+    if not INCLUDE_AUTHOR_FEATURES:
+        categories = [c for c in categories if c != 'author']
+    for category in categories:
         cat_data = comparison_df[comparison_df['category'] == category]
         ax.scatter(cat_data['mean_shap_importance'],
                   cat_data['mean_r_squared'],
@@ -238,6 +248,11 @@ def main():
 
         imp_df_long = pd.DataFrame(importance_long)
         print(f"✓ Loaded {len(imp_df_long)} feature importance measurements (converted from wide)\n")
+
+    # Optionally exclude author demographic features
+    if not INCLUDE_AUTHOR_FEATURES:
+        comp_df = comp_df[~comp_df['feature'].isin(AUTHOR_FEATURES)]
+        imp_df_long = imp_df_long[~imp_df_long['feature'].isin(AUTHOR_FEATURES)]
 
     # Generate the plot
     generate_paper_plot(imp_df_long, comp_df)

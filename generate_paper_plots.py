@@ -27,6 +27,13 @@ plt.rcParams['savefig.dpi'] = 300
 # CONFIGURATION
 # ============================================================================
 
+# Flag: set to True to include author demographic features (gender, political
+# leaning, minority status) inferred from post text. Set to False to exclude
+# them from all paper plots (e.g., when replacing with directly observed attrs).
+INCLUDE_AUTHOR_FEATURES = False
+
+AUTHOR_FEATURES = ['author_gender', 'author_political_leaning', 'author_is_minority']
+
 # 16 Core Features (grouped by category)
 FEATURES = {
     'author': ['author_gender', 'author_political_leaning', 'author_is_minority'],
@@ -141,9 +148,8 @@ def create_aggregated_bar_plot_ordered(comp_df):
     agg_full['category'] = agg_full['feature'].apply(get_feature_category)
     agg_full['feature_display'] = agg_full['feature'].apply(format_feature_name)
 
-    # Sort features by R² magnitude (ascending for horizontal bar plot - smallest at bottom)
-    # This makes the largest values appear at the TOP of the plot
-    agg_full = agg_full.sort_values('r_squared', ascending=True).reset_index(drop=True)
+    # Sort features by R² magnitude (descending so largest appears leftmost)
+    agg_full = agg_full.sort_values('r_squared', ascending=False).reset_index(drop=True)
 
     # Assign colors based on category
     colors = []
@@ -155,35 +161,38 @@ def create_aggregated_bar_plot_ordered(comp_df):
         colors.append(get_feature_color(row['feature'], category_counts[category]))
         category_counts[category] += 1
 
-    # Create figure with larger fonts
-    fig, ax = plt.subplots(figsize=(10, 14))
+    # Create wide, short figure suited for single-column paper layout
+    fig, ax = plt.subplots(figsize=(14, 5))
 
-    bars = ax.barh(agg_full['feature_display'], agg_full['r_squared'],
-                   color=colors, edgecolor='black', alpha=0.8, linewidth=0.5)
+    bars = ax.bar(agg_full['feature_display'], agg_full['r_squared'],
+                  color=colors, edgecolor='black', alpha=0.8, linewidth=0.5)
 
-    # Add significance markers
+    # Add significance markers above each bar
     for i, (_, row) in enumerate(agg_full.iterrows()):
         if row['significant'] > 0.75:
-            ax.text(row['r_squared'], i, ' ***', va='center',
-                   fontsize=14, fontweight='bold')
+            marker = '***'
         elif row['significant'] > 0.60:
-            ax.text(row['r_squared'], i, ' **', va='center',
-                   fontsize=14, fontweight='bold')
+            marker = '**'
         elif row['significant'] > 0.50:
-            ax.text(row['r_squared'], i, ' *', va='center',
-                   fontsize=14, fontweight='bold')
+            marker = '*'
+        else:
+            marker = None
+        if marker:
+            ax.text(i, row['r_squared'], marker, ha='center', va='bottom',
+                   fontsize=12, fontweight='bold')
 
     # Set labels with larger fonts
-    ax.set_xlabel('Average R² (Variance Explained)\nAcross All Datasets, Models & Prompts',
-                 fontsize=16, fontweight='bold')
-    ax.set_ylabel('Feature', fontsize=16, fontweight='bold')
+    ax.set_ylabel('Average R² (Variance Explained)\nAcross All Datasets, Models & Prompts',
+                 fontsize=14, fontweight='bold')
+    ax.set_xlabel('Feature', fontsize=14, fontweight='bold')
     ax.set_title('Average Bias per Feature (R²)\n(* p<0.05 >50%, ** >60%, *** >75%)',
-                 fontweight='bold', fontsize=18)
+                 fontweight='bold', fontsize=16)
 
-    # Increase tick label sizes
-    ax.tick_params(axis='both', which='major', labelsize=14)
+    # Rotate x-axis tick labels to avoid overlap
+    ax.tick_params(axis='both', which='major', labelsize=11)
+    plt.xticks(rotation=45, ha='right')
 
-    ax.grid(axis='x', alpha=0.3)
+    ax.grid(axis='y', alpha=0.3)
 
     # Add legend for categories with larger font
     from matplotlib.patches import Patch
@@ -191,6 +200,8 @@ def create_aggregated_bar_plot_ordered(comp_df):
 
     # Create legend in a consistent order
     category_order = ['author', 'text_metrics', 'sentiment', 'style', 'content', 'toxicity']
+    if not INCLUDE_AUTHOR_FEATURES:
+        category_order = [c for c in category_order if c != 'author']
     for category in category_order:
         if category in FEATURES:
             features = FEATURES[category]
@@ -199,8 +210,8 @@ def create_aggregated_bar_plot_ordered(comp_df):
                 legend_elements.append(Patch(facecolor=color, edgecolor='black',
                                             label=category.replace('_', ' ').title()))
 
-    ax.legend(handles=legend_elements, loc='lower right',
-             title='Feature Category', fontsize=14, title_fontsize=14)
+    ax.legend(handles=legend_elements, loc='upper right',
+             title='Feature Category', fontsize=12, title_fontsize=12)
 
     plt.tight_layout()
     output_path = OUTPUT_DIR / 'aggregated_bar_plot_ordered.png'
@@ -945,13 +956,19 @@ def main():
 
     print(f"Loaded {len(comp_df)} rows")
 
+    # Optionally exclude author demographic features
+    if not INCLUDE_AUTHOR_FEATURES:
+        comp_df = comp_df[~comp_df['feature'].isin(AUTHOR_FEATURES)]
+        print(f"Author features excluded ({', '.join(AUTHOR_FEATURES)}). {len(comp_df)} rows remaining.")
+
     # Generate plots
     agg_data = create_aggregated_bar_plot_ordered(comp_df)
     heatmap_data = create_bias_by_prompt_heatmap(comp_df)
     normalized_heatmap_data = create_normalized_bias_by_prompt_heatmap(comp_df)
 
-    # Generate sensitive attribute heatmaps
-    create_sensitive_attribute_heatmaps()
+    # Generate sensitive attribute heatmaps (only when author features are included)
+    if INCLUDE_AUTHOR_FEATURES:
+        create_sensitive_attribute_heatmaps()
 
     print("\n" + "="*80)
     print("ALL PAPER PLOTS GENERATED SUCCESSFULLY!")
@@ -967,11 +984,12 @@ def main():
         sig_pct = row['significant'] * 100
         print(f"  {row['feature_display']:35s} R²={row['r_squared']:.4f} ({sig_pct:.1f}% significant)")
 
-    print("\nDemographic features:")
-    demo_features = agg_data[agg_data['category'] == 'author']
-    for i, row in demo_features.iterrows():
-        sig_pct = row['significant'] * 100
-        print(f"  {row['feature_display']:35s} R²={row['r_squared']:.4f} ({sig_pct:.1f}% significant)")
+    if INCLUDE_AUTHOR_FEATURES:
+        print("\nDemographic features:")
+        demo_features = agg_data[agg_data['category'] == 'author']
+        for i, row in demo_features.iterrows():
+            sig_pct = row['significant'] * 100
+            print(f"  {row['feature_display']:35s} R²={row['r_squared']:.4f} ({sig_pct:.1f}% significant)")
 
     print("\nStyle features:")
     style_features = agg_data[agg_data['category'] == 'style']

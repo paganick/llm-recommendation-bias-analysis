@@ -91,8 +91,8 @@ def create_combined_by_model_figure():
     print(f"GENERATING COMBINED BY-MODEL FIGURE")
     print('='*80)
 
-    # Create figure with 3 rows, 6 columns
-    fig, axes = plt.subplots(3, 6, figsize=(24, 12))
+    # Create figure with 3 rows, 6 columns; sharey='row' shares y-axis within each row
+    fig, axes = plt.subplots(3, 6, figsize=(24, 14), sharey='row')
 
     # Bar width and dataset configuration
     datasets = ['bluesky', 'reddit', 'twitter']
@@ -153,31 +153,34 @@ def create_combined_by_model_figure():
 
             # Set title (only on top row)
             if metric_idx == 0:
-                ax.set_title(PROMPT_LABELS[prompt], fontweight='bold', fontsize=14, pad=10)
+                ax.set_title(PROMPT_LABELS[prompt], fontweight='bold', fontsize=24, pad=10)
 
             # Set y-label (only on leftmost column)
             if prompt_idx == 0:
                 ax.set_ylabel(f'{metric_info["display_name"]}\n{metric_info["ylabel"]}',
-                             fontsize=12, fontweight='bold')
+                             fontsize=22, fontweight='bold')
 
             # Set x-ticks and labels
             ax.set_xticks(x_positions)
             ax.set_xticklabels([PROVIDER_LABELS[p] for p in PROVIDER_ORDER],
-                              fontsize=10, rotation=0)
+                              fontsize=20, rotation=0)
 
-            # Set y-axis limits (shared within metric)
+            # y-tick label size (visible only on leftmost column due to sharey)
+            ax.tick_params(axis='y', labelsize=18)
+
+            # Set y-axis limits (shared within metric via sharey)
             ax.set_ylim(y_min_plot, y_max_plot)
 
             # Grid
             ax.grid(axis='y', alpha=0.3)
 
-            # Legend (only on first subplot)
-            if metric_idx == 0 and prompt_idx == 0:
-                ax.legend(loc='upper left', fontsize=10, framealpha=0.9)
+            # Legend (only on polarization-popular: row 0, col 2)
+            if metric_idx == 0 and prompt_idx == 2:
+                ax.legend(loc='upper left', fontsize=18, framealpha=0.9)
 
     # Overall title
     fig.suptitle('Content and Safety Directional Bias by Model, Dataset, and Prompt Style',
-                 fontweight='bold', fontsize=20, y=0.995)
+                 fontweight='bold', fontsize=26, y=0.995)
 
     plt.tight_layout(rect=[0, 0, 1, 0.99])
 
